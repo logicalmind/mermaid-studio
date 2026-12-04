@@ -6,6 +6,7 @@ import { configureMermaid, renderDiagram, type MermaidTheme } from './lib/render
 import { errorHtml, renderDocument, renderSingle, type DiagramOutput } from './lib/preview';
 import { createState, DiagnosticPipeline, formatTransaction, revealLine, formatPending } from './lib/editor';
 import { decodeShare, encodeShare } from './lib/share';
+import { closeAboutOnEscape, initAbout } from './lib/about';
 
 const STORAGE_KEYS = { doc: 'mermaid-studio.doc', theme: 'mermaid-studio.theme', ui: 'mermaid-studio.ui' };
 const DEFAULT_DOC = `# Mermaid Studio
@@ -41,6 +42,15 @@ const els = {
   editorPane: document.querySelector<HTMLElement>('.pane-editor')!,
   lightbox: document.getElementById('lightbox')!,
   toast: document.getElementById('toast')!,
+};
+
+const aboutEls = {
+  button: document.getElementById('btn-about')!,
+  dialog: document.getElementById('about')!,
+  list: document.getElementById('about-list')!,
+  count: document.getElementById('about-count')!,
+  filter: document.getElementById('about-filter') as HTMLInputElement,
+  close: document.querySelector<HTMLElement>('#about .about-close')!,
 };
 
 const lint = new DiagnosticPipeline();
@@ -368,6 +378,7 @@ function wire(): void {
   els.share.addEventListener('click', () => void copyShare());
   els.svg.addEventListener('click', exportSvg);
   els.png.addEventListener('click', exportPng);
+  initAbout(aboutEls);
   els.zoomIn.addEventListener('click', () => setZoom(zoom + 0.25));
   els.zoomOut.addEventListener('click', () => setZoom(zoom - 0.25));
   els.zoomFit.addEventListener('click', () => setZoom(1));
@@ -401,6 +412,7 @@ function wire(): void {
     closeLightbox();
   });
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && closeAboutOnEscape(aboutEls)) return;
     if (event.key === 'Escape' && !els.lightbox.hidden) closeLightbox();
     if (event.key === '/' && event.metaKey) {
       event.preventDefault();

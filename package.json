@@ -8,7 +8,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "serve": "npm run build && npx --yes serve dist"
+    "serve": "npm run build && npx --yes serve dist",
+    "notices": "node scripts/collect-notices.mjs",
+    "prebuild": "node scripts/collect-notices.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.0",

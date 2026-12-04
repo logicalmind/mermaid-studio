@@ -45,6 +45,7 @@
           <button id="btn-share" type="button" title="Copy a link that encodes this document">Share link</button>
           <button id="btn-svg" type="button" title="Download the first diagram as SVG">SVG</button>
           <button id="btn-png" type="button" title="Download the first diagram as PNG">PNG</button>
+          <button id="btn-about" type="button" title="Credits and licenses">About</button>
         </nav>
       </header>
 
@@ -71,6 +72,34 @@
           </div>
           <div id="preview" class="preview"></div>
         </section>
+      </div>
+    </div>
+    <div id="about" class="about" hidden role="dialog" aria-modal="true" aria-labelledby="about-title">
+      <div class="about-panel">
+        <div class="about-head">
+          <h2 id="about-title">About Mermaid Studio</h2>
+          <button class="about-close" type="button" aria-label="Close about dialog">&#10005;</button>
+        </div>
+        <div class="about-body">
+          <p class="about-lead">
+            A static editor for markdown and <a href="https://mermaid.js.org" rel="noopener">mermaid</a>
+            diagrams: live preview, inline parse errors, conservative formatting. No backend, nothing
+            fetched at runtime.
+          </p>
+          <p class="about-lead">
+            Mermaid Studio source is under the
+            <a href="https://github.com/logicalmind/mermaid-studio/blob/main/LICENSE" rel="noopener">MIT license</a>.
+            It is an independent client, not affiliated with or endorsed by the
+            <a href="https://github.com/mermaid-js/mermaid" rel="noopener">mermaid-js</a> organization.
+          </p>
+          <p class="about-note">
+            The libraries below are bundled into this build under their own licenses.
+            <a href="THIRD-PARTY-NOTICES.txt" rel="noopener">Full license texts</a> are served with the site.
+            <span id="about-count"></span>
+          </p>
+          <input id="about-filter" type="search" placeholder="Filter by name or license" aria-label="Filter dependencies" />
+          <ul id="about-list" class="about-list"></ul>
+        </div>
       </div>
     </div>
     <div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="Diagram enlarged">

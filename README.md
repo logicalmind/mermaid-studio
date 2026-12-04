@@ -55,6 +55,26 @@ diagram renderers, is bundled locally. Nothing is fetched at runtime.
 every push to `main`. `vite.config.ts` sets `base: './'`, so the bundle works
 from any sub-path.
 
+## Credits and licenses
+
+Mermaid Studio's own source is under the [MIT license](LICENSE). It is an
+independent client built on the [mermaid](https://github.com/mermaid-js/mermaid)
+npm package and is not affiliated with or endorsed by the mermaid-js
+organization.
+
+The build bundles 140 third-party packages under their own licenses — mostly
+MIT, ISC, Apache-2.0 and BSD. [NOTICE](NOTICE) records the dual-licensed ones
+and which side is used; `public/THIRD-PARTY-NOTICES.txt` reproduces every
+license text and is served with the site, linked from the in-app **About**
+dialog.
+
+```sh
+npm run notices   # regenerate notices + inventory from package-lock.json
+```
+
+`prebuild` runs it automatically, so the shipped list always matches what is
+actually bundled.
+
 ## Layout
 
 | Path | |
@@ -70,3 +90,6 @@ from any sub-path.
 | `src/lib/share.ts` | `#p=` deflate encode/decode |
 | `src/lib/editor.ts` | CodeMirror setup, diagnostics publishing, keymaps |
 | `src/examples.generated.ts` | gallery sources, one per diagram type |
+| `src/lib/about.ts` | About dialog: credits and license inventory |
+| `src/generated/third-party-notices.json` | generated inventory the dialog renders |
+| `scripts/collect-notices.mjs` | generates notices + inventory from the lockfile |

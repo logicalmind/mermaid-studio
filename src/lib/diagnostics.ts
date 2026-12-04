@@ -98,17 +98,35 @@ export function toRange(error: unknown, source: string, lineMap: number[]): Sour
     const mapped = lineMap[cleanedLine0];
     return mapped ?? (lineMap.length ? lineMap[lineMap.length - 1] : 0);
   };
+  /**
+   * Errors reported past the last line (a missing edge, an unterminated block)
+   * clamp onto that line, where `from` and `to` would land on the same
+   * character and draw nothing. Underline the last line with content instead.
+   */
+  const anchored = (from: SourcePosition, to: SourcePosition): { from: SourcePosition; to: SourcePosition } => {
+    if (from.line !== to.line || from.column !== to.column) return { from, to };
+    // The reported line usually still has content worth underlining; only when
+    // it is blank (error past the last line) walk back to the nearest one.
+    for (let l = from.line; l >= 0; l--) {
+      const text = lines[l].trimEnd();
+      if (!text.trim()) continue;
+      const column = Math.max(0, lines[l].length - text.length);
+      return { from: { line: l, column }, to: { line: l, column: text.length } };
+    }
+    return { from: { line: 0, column: 0 }, to: { line: 0, column: 1 } };
+  };
 
   const hash = asHash(error);
   if (hash?.loc) {
     const loc = hash.loc;
-    const token = hash.token === undefined ? undefined : String(hash.token);
-    const detail = shorten(hash.expected, token === 'EOF' ? 'end of input' : token);
+    // jison reports end-of-input as a numeric token type, which reads badly.
+    const raw = hash.token === undefined ? undefined : String(hash.token);
+    const token = raw === undefined || raw === 'EOF' || /^\d+$/.test(raw) ? 'end of input' : raw;
+    const detail = shorten(hash.expected, token);
     const fromLine = toSourceLine(loc.first_line - 1);
     const toLine = toSourceLine(Math.max(loc.first_line - 1, loc.last_line - 1));
     return {
-      from: clamp(fromLine, loc.first_column),
-      to: clamp(toLine, Math.max(loc.last_column, loc.first_column + 1)),
+      ...anchored(clamp(fromLine, loc.first_column), clamp(toLine, Math.max(loc.last_column, loc.first_column + 1))),
       message: detail,
       severity: 'error',
     };
@@ -119,8 +137,7 @@ export function toRange(error: unknown, source: string, lineMap: number[]): Sour
     const fromLine = toSourceLine(langium.line - 1);
     const column = Math.max(0, langium.column - 1);
     return {
-      from: clamp(fromLine, column),
-      to: clamp(fromLine, column + 1),
+      ...anchored(clamp(fromLine, column), clamp(fromLine, column + 1)),
       message: langium.detail.replace(/^Expecting\b/, 'Expected').slice(0, 240),
       severity: 'error',
     };

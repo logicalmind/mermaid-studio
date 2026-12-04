@@ -28,7 +28,7 @@ export function decodeShare(hash: string): string | null {
   const compressed = /[#&](?:p|code)=([A-Za-z0-9_\-]+)/.exec(hash);
   if (compressed) {
     try {
-      return inflate(fromBase64Url(compressed[1]), { toText: true });
+      return inflate(fromBase64Url(compressed[1]), { to: 'string' });
     } catch {
       return null;
     }

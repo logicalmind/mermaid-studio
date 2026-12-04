@@ -1,0 +1,30 @@
+{
+  "name": "mermaid-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Paste markdown or mermaid, get it autoformatted with inline error underlines and a live rendered preview. Static-servable build.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "serve": "npm run build && npx --yes serve dist"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.20.0",
+    "@codemirror/commands": "^6.10.0",
+    "@codemirror/lang-markdown": "^6.5.0",
+    "@codemirror/language": "^6.12.0",
+    "@codemirror/search": "^6.6.0",
+    "@codemirror/state": "^6.6.0",
+    "@codemirror/view": "^6.40.0",
+    "codemirror-lang-mermaid": "^0.5.0",
+    "markdown-it": "^15.0.0",
+    "mermaid": "^12.4.1",
+    "pako": "^2.1.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "vite": "^7.2.0"
+  }
+}

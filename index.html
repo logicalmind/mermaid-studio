@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mermaid Studio</title>
+    <meta name="description" content="Paste markdown or mermaid, get autoformatting, inline error underlines and a live preview." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f8c142'/%3E%3Cpath d='M7 22l5-11 4 7 3-4 6 8z' fill='%231c1c1c'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="7" />
+            <path d="M7 22l5-11 4 7 3-4 6 8z" />
+          </svg>
+          <div class="brand-text">
+            <strong>Mermaid Studio</strong>
+            <span id="doc-kind" class="doc-kind">diagram</span>
+          </div>
+        </div>
+
+        <nav class="toolbar" aria-label="Actions">
+          <label class="field">
+            <span class="sr-only">Insert example diagram</span>
+            <select id="example-select" title="Insert an example diagram"></select>
+          </label>
+          <button id="btn-format" type="button" title="Format (Alt+Shift+F)">Format</button>
+          <label class="field">
+            <span class="sr-only">Mermaid theme</span>
+            <select id="theme-select" title="Mermaid theme">
+              <option value="default">default</option>
+              <option value="neutral">neutral</option>
+              <option value="forest">forest</option>
+              <option value="dark">dark</option>
+              <option value="base">base</option>
+            </select>
+          </label>
+          <button id="btn-ui-theme" type="button" title="Toggle light/dark interface">◐</button>
+          <span class="spacer"></span>
+          <button id="btn-copy-md" type="button" title="Copy the whole document as markdown">Copy markdown</button>
+          <button id="btn-share" type="button" title="Copy a link that encodes this document">Share link</button>
+          <button id="btn-svg" type="button" title="Download the first diagram as SVG">SVG</button>
+          <button id="btn-png" type="button" title="Download the first diagram as PNG">PNG</button>
+        </nav>
+      </header>
+
+      <div class="workbench">
+        <section class="pane pane-editor" aria-label="Editor">
+          <div class="pane-head">
+            <span id="editor-title">Editor</span>
+            <span id="status" class="status" role="status"></span>
+          </div>
+          <div id="editor"></div>
+        </section>
+
+        <div id="gutter" class="gutter" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize panes"></div>
+
+        <section class="pane pane-preview" aria-label="Preview">
+          <div class="pane-head">
+            <span>Preview</span>
+            <div class="zoom-controls">
+              <button id="btn-zoom-out" type="button" title="Zoom out">−</button>
+              <span id="zoom-label" class="zoom-label">100%</span>
+              <button id="btn-zoom-in" type="button" title="Zoom in">+</button>
+              <button id="btn-zoom-fit" type="button" title="Reset zoom">Fit</button>
+            </div>
+          </div>
+          <div id="preview" class="preview"></div>
+        </section>
+      </div>
+    </div>
+    <div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="Diagram enlarged">
+      <button class="lightbox-close" type="button" aria-label="Close enlarged diagram">&#10005;</button>
+      <div class="lightbox-body"></div>
+    </div>
+    <div id="toast" class="toast" hidden></div>
+  </body>
+</html>

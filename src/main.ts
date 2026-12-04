@@ -1,0 +1,450 @@
+import { EditorView } from '@codemirror/view';
+import { EXAMPLES } from './examples.generated';
+import { buildModel, type DocKind, type DocumentModel } from './lib/input-model';
+import { computeFormatEdits } from './lib/format';
+import { configureMermaid, renderDiagram, type MermaidTheme } from './lib/render';
+import { errorHtml, renderDocument, renderSingle, type DiagramOutput } from './lib/preview';
+import { createState, DiagnosticPipeline, formatTransaction, revealLine, formatPending } from './lib/editor';
+import { decodeShare, encodeShare } from './lib/share';
+
+const STORAGE_KEYS = { doc: 'mermaid-studio.doc', theme: 'mermaid-studio.theme', ui: 'mermaid-studio.ui' };
+const DEFAULT_DOC = `# Mermaid Studio
+
+Paste a markdown document or a single diagram. Diagrams inside \`\`\`mermaid fences are parsed as you type, errors are underlined in the editor, and everything renders below.
+
+\`\`\`mermaid
+flowchart LR
+  A[Paste markdown] --> B{Autoformatted?}
+  B -- yes --> C[Live preview]
+  B -- no --> A
+\`\`\`
+`;
+
+const els = {
+  editor: document.getElementById('editor')!,
+  preview: document.getElementById('preview')!,
+  status: document.getElementById('status')!,
+  docKind: document.getElementById('doc-kind')!,
+  exampleSelect: document.getElementById('example-select') as HTMLSelectElement,
+  themeSelect: document.getElementById('theme-select') as HTMLSelectElement,
+  format: document.getElementById('btn-format')!,
+  uiTheme: document.getElementById('btn-ui-theme')!,
+  copyMd: document.getElementById('btn-copy-md')!,
+  share: document.getElementById('btn-share')!,
+  svg: document.getElementById('btn-svg')!,
+  png: document.getElementById('btn-png')!,
+  zoomIn: document.getElementById('btn-zoom-in')!,
+  zoomOut: document.getElementById('btn-zoom-out')!,
+  zoomFit: document.getElementById('btn-zoom-fit')!,
+  zoomLabel: document.getElementById('zoom-label')!,
+  gutter: document.getElementById('gutter')!,
+  editorPane: document.querySelector<HTMLElement>('.pane-editor')!,
+  lightbox: document.getElementById('lightbox')!,
+  toast: document.getElementById('toast')!,
+};
+
+const lint = new DiagnosticPipeline();
+const outputs = new Map<string, DiagramOutput>();
+let model: DocumentModel;
+let view: EditorView;
+let zoom = 1;
+let renderToken = 0;
+let saveTimer: number | undefined;
+
+/**
+ * A `#p=` link is a deep link, consumed once: it wins over autosave on arrival,
+ * then the fragment is dropped and the text stored, so a later reload picks up
+ * whatever the user typed since rather than the stale shared snapshot.
+ */
+function initialText(): string {
+  const shared = decodeShare(location.hash);
+  if (shared === null) return localStorage.getItem(STORAGE_KEYS.doc) ?? DEFAULT_DOC;
+  consumeShareHash();
+  localStorage.setItem(STORAGE_KEYS.doc, shared);
+  return shared;
+}
+
+function consumeShareHash(): void {
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+}
+
+/* ---------------- editor ---------------- */
+
+function mountEditor(text: string, kind: DocKind): void {
+  const previous = view?.state.doc.toString();
+  const scrollTop = view?.scrollDOM.scrollTop ?? 0;
+  view?.destroy();
+  view = new EditorView({
+    state: createState(text, kind, (payload) => {
+      if (payload.docChanged) {
+        schedule();
+        lint.invalidate();
+      } else if (payload.transactions.some((tr) => tr.isUserEvent('select') || tr.isUserEvent('format'))) {
+        scheduleFormatCheck();
+      }
+    }),
+    parent: els.editor,
+  });
+  lint.attach(view);
+  if (previous !== text) schedule();
+  view.scrollDOM.scrollTop = scrollTop;
+}
+
+/* ---------------- pipeline ---------------- */
+
+let debounce: number | undefined;
+
+function schedule(): void {
+  window.clearTimeout(debounce);
+  debounce = window.setTimeout(run, 260);
+  persist();
+}
+
+async function run(): Promise<void> {
+  const text = view.state.doc.toString();
+  model = buildModel(text);
+  els.docKind.textContent = model.kind;
+
+  const checkToken = (renderToken += 1);
+  const results = await lint.run(model);
+  if (checkToken !== renderToken) return;
+  for (const id of [...outputs.keys()]) if (!results.has(id)) outputs.delete(id);
+
+  // Paint the outline immediately so errors show before SVGs finish.
+  for (const region of model.diagrams) {
+    const result = results.get(region.id);
+    if (!result || !result.ok) {
+      const at = result ? documentPos(model, result.from) : { line: region.lineOffset, column: 0 };
+      outputs.set(region.id, {
+        state: 'error',
+        errorHtml: result
+          ? errorHtml(result.message ?? 'Syntax error', model.lines, at, at.line + 1)
+          : undefined,
+      });
+    } else {
+      const previous = outputs.get(region.id);
+      outputs.set(region.id, { state: 'pending', diagramType: result.diagramType, svg: previous?.svg, errorHtml: previous?.errorHtml });
+    }
+  }
+  paint();
+  scheduleFormatCheck();
+
+  await Promise.all(
+    model.diagrams.map(async (region) => {
+      const result = results.get(region.id);
+      if (!result?.ok || !result.diagramType) return;
+      const rendered = await renderDiagram(region.source, result.diagramType);
+      if (checkToken !== renderToken) return;
+      if ('svg' in rendered) {
+        outputs.set(region.id, { state: 'ok', diagramType: result.diagramType, svg: rendered.svg });
+      } else {
+        outputs.set(region.id, {
+          state: 'error',
+          errorHtml: errorHtml(rendered.error.message, region.source.split('\n'), rendered.error.from, region.lineOffset + rendered.error.from.line + 1),
+        });
+      }
+    }),
+  );
+  if (checkToken !== renderToken) return;
+  paint();
+  updateStatus();
+}
+
+/** Convert a document character offset to a (line, column) pair. */
+function documentPos(m: DocumentModel, offset: number): { line: number; column: number } {
+  let remaining = offset;
+  for (let i = 0; i < m.lines.length; i++) {
+    if (remaining <= m.lines[i].length) return { line: i, column: remaining };
+    remaining -= m.lines[i].length + 1;
+  }
+  const last = m.lines.length - 1;
+  return { line: last, column: m.lines[last].length };
+}
+
+/* ---------------- preview ---------------- */
+
+function paint(): void {
+  const scroll = els.preview.scrollTop;
+  const body =
+    model.kind === 'markdown'
+      ? renderDocument(model.lines, model.diagrams, outputs)
+      : renderSingle(model.diagrams[0] ?? { id: 'doc', source: '', lineOffset: 0, charFrom: 0, charTo: 0, block: null }, outputs.get('doc'), emptyHint());
+  els.preview.innerHTML = `<div class="preview-zoom" style="transform: scale(${zoom})">${body}</div>`;
+  els.preview.scrollTop = scroll;
+}
+
+function emptyHint(): string {
+  return 'Type a diagram, or pick an example above. <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> formats.';
+}
+
+function updateStatus(): void {
+  const failed = [...outputs.values()].filter((out) => out.state === 'error').length;
+  const rendered = [...outputs.values()].filter((out) => out.state === 'ok').length;
+  const types = new Set([...outputs.values()].map((out) => out.diagramType).filter(Boolean));
+  els.status.classList.toggle('error', failed > 0);
+  els.status.classList.toggle('ok', failed === 0 && rendered > 0);
+  els.status.textContent =
+    model.diagrams.length === 0
+      ? 'no diagram'
+      : failed > 0
+        ? `${failed} of ${model.diagrams.length} diagram${model.diagrams.length === 1 ? '' : 's'} in error`
+        : `${rendered}/${model.diagrams.length} rendered${types.size ? ` · ${[...types].join(', ')}` : ''}`;
+}
+
+/* ---------------- formatting ---------------- */
+
+function scheduleFormatCheck(): void {
+  const pending = formatPending(model);
+  els.format.classList.toggle('dirty', pending);
+  els.format.title = pending ? 'Formatting pending (Alt+Shift+F)' : 'Already formatted (Alt+Shift+F)';
+}
+
+function format(): void {
+  const text = view.state.doc.toString();
+  const kind = buildModel(text).kind;
+  const edits = computeFormatEdits(text, kind);
+  if (edits.length === 0) {
+    toast('Already formatted');
+    scheduleFormatCheck();
+    return;
+  }
+  view.dispatch(formatTransaction(view.state, edits));
+  toast(`Formatted ${edits.length} region${edits.length === 1 ? '' : 's'}`);
+}
+
+/* ---------------- toolbar ---------------- */
+
+/**
+ * Insert an example. A markdown document gets a new fenced block appended so
+ * prose is preserved; a bare diagram document is replaced outright, since two
+ * diagrams cannot share one source.
+ */
+function insertExample(id: string): void {
+  const example = EXAMPLES.find((item) => item.id === id);
+  if (!example) return;
+  const current = view.state.doc.toString();
+  const fence = ['```mermaid', example.source, '```'].join('\n');
+  const text =
+    model.kind === 'markdown'
+      ? current.trim() === ''
+        ? `${fence}\n`
+        : `${current.replace(/\s+$/, '')}\n\n${fence}\n`
+      : `${example.source}\n`;
+  const kind: DocKind = buildModel(text).kind;
+  if (kind !== model.kind) mountEditor(text, kind);
+  else view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, userEvent: 'example' });
+  els.preview.scrollTop = els.preview.scrollHeight;
+  els.exampleSelect.value = '';
+}
+
+async function copyMarkdown(): Promise<void> {
+  const text = view.state.doc.toString();
+  await navigator.clipboard.writeText(text);
+  toast('Markdown copied');
+}
+
+async function copyShare(): Promise<void> {
+  const url = `${location.origin}${location.pathname}${encodeShare(view.state.doc.toString())}`;
+  history.replaceState(null, '', encodeShare(view.state.doc.toString()));
+  await navigator.clipboard.writeText(url);
+  toast('Share link copied');
+}
+
+function downloadBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function firstSvg(): SVGSVGElement | null {
+  return els.preview.querySelector<SVGSVGElement>('.diagram-body svg');
+}
+
+function exportSvg(): void {
+  const svg = firstSvg();
+  if (!svg) return toast('Nothing rendered to export', true);
+  const clone = svg.cloneNode(true) as SVGSVGElement;
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  const source = new XMLSerializer().serializeToString(clone);
+  downloadBlob(new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${source}`], { type: 'image/svg+xml' }), 'diagram.svg');
+  toast('SVG downloaded');
+}
+
+function exportPng(): void {
+  const svg = firstSvg();
+  if (!svg) return toast('Nothing rendered to export', true);
+  const box = svg.getBoundingClientRect();
+  const width = Math.max(1, Math.round(box.width / (zoom || 1)));
+  const height = Math.max(1, Math.round(box.height / (zoom || 1)));
+  const source = new XMLSerializer().serializeToString(svg);
+  const image = new Image();
+  const scale = 2;
+  image.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return toast('Canvas unavailable', true);
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--panel').trim() || '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.drawImage(image, 0, 0, width, height);
+    canvas.toBlob((blob) => {
+      if (blob) {
+        downloadBlob(blob, 'diagram.png');
+        toast('PNG downloaded');
+      } else toast('PNG export failed', true);
+    }, 'image/png');
+  };
+  image.onerror = () => toast('PNG export failed', true);
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
+}
+
+let theme: MermaidTheme = (localStorage.getItem(STORAGE_KEYS.theme) as MermaidTheme) ?? 'default';
+
+function applyTheme(next: MermaidTheme, rerender = true): void {
+  theme = next;
+  localStorage.setItem(STORAGE_KEYS.theme, next);
+  els.themeSelect.value = next;
+  configureMermaid(next, document.documentElement.dataset.theme === 'dark');
+  outputs.clear();
+  if (rerender) void run();
+}
+
+function applyUiTheme(dark: boolean): void {
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  localStorage.setItem(STORAGE_KEYS.ui, dark ? 'dark' : 'light');
+  configureMermaid(theme, dark);
+  outputs.clear();
+  void run();
+}
+
+function setZoom(next: number): void {
+  zoom = Math.min(3, Math.max(0.25, Math.round(next * 4) / 4));
+  els.zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+  paint();
+}
+
+let toastTimer: number | undefined;
+function toast(message: string, isError = false): void {
+  els.toast.textContent = message;
+  els.toast.classList.toggle('error', isError);
+  els.toast.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (els.toast.hidden = true), 2200);
+}
+
+function persist(): void {
+  // Any leftover share link now describes an older draft than the editor holds.
+  consumeShareHash();
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => localStorage.setItem(STORAGE_KEYS.doc, view.state.doc.toString()), 400);
+}
+
+/* ---------------- wiring ---------------- */
+
+function populateExamples(): void {
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = 'Insert example…';
+  els.exampleSelect.append(placeholder);
+  for (const example of EXAMPLES) {
+    const option = document.createElement('option');
+    option.value = example.id;
+    option.textContent = `${example.title} (${example.keywords[0]})`;
+    els.exampleSelect.append(option);
+  }
+}
+
+function wire(): void {
+  els.exampleSelect.addEventListener('change', () => insertExample(els.exampleSelect.value));
+  els.format.addEventListener('click', format);
+  els.themeSelect.addEventListener('change', () => applyTheme(els.themeSelect.value as MermaidTheme));
+  els.uiTheme.addEventListener('click', () => applyUiTheme(document.documentElement.dataset.theme !== 'dark'));
+  els.copyMd.addEventListener('click', () => void copyMarkdown());
+  els.share.addEventListener('click', () => void copyShare());
+  els.svg.addEventListener('click', exportSvg);
+  els.png.addEventListener('click', exportPng);
+  els.zoomIn.addEventListener('click', () => setZoom(zoom + 0.25));
+  els.zoomOut.addEventListener('click', () => setZoom(zoom - 0.25));
+  els.zoomFit.addEventListener('click', () => setZoom(1));
+
+  els.preview.addEventListener('click', (event) => {
+    const expand = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-expand]');
+    if (expand) {
+      const svg = expand.closest('.diagram-card')?.querySelector('svg');
+      if (svg) {
+        const body = els.lightbox.querySelector('.lightbox-body')!;
+        body.innerHTML = svg.outerHTML;
+        els.lightbox.hidden = false;
+        els.lightbox.querySelector<HTMLButtonElement>('.lightbox-close')?.focus();
+      }
+      return;
+    }
+    const head = (event.target as HTMLElement).closest('.diagram-head');
+    if (head) {
+      const at = head.querySelector('.at')?.textContent ?? '';
+      const line = Number(/(\d+)/.exec(at)?.[1] ?? '0');
+      if (line) revealLine(view, line - 1);
+    }
+  });
+  const closeLightbox = (): void => {
+    els.lightbox.hidden = true;
+    els.lightbox.querySelector<HTMLElement>('.lightbox-body')!.innerHTML = '';
+  };
+  // Backdrop and the close button dismiss; the diagram itself does not.
+  els.lightbox.addEventListener('click', (event) => {
+    if ((event.target as HTMLElement).closest('.lightbox-body')) return;
+    closeLightbox();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !els.lightbox.hidden) closeLightbox();
+    if (event.key === '/' && event.metaKey) {
+      event.preventDefault();
+      els.preview.querySelector<HTMLElement>('.diagram-card')?.scrollIntoView({ block: 'start' });
+    }
+  });
+
+  let dragging = false;
+  els.gutter.addEventListener('pointerdown', (event) => {
+    dragging = true;
+    els.gutter.setPointerCapture(event.pointerId);
+    els.gutter.classList.add('dragging');
+  });
+  els.gutter.addEventListener('pointermove', (event) => {
+    if (!dragging) return;
+    const workbench = document.querySelector('.workbench')!.getBoundingClientRect();
+    const percent = ((event.clientX - workbench.left) / workbench.width) * 100;
+    els.editorPane.style.flexBasis = `${Math.min(80, Math.max(20, percent))}%`;
+  });
+  els.gutter.addEventListener('pointerup', (event) => {
+    dragging = false;
+    els.gutter.releasePointerCapture(event.pointerId);
+    els.gutter.classList.remove('dragging');
+  });
+
+  window.addEventListener('hashchange', () => {
+    const shared = decodeShare(location.hash);
+    if (shared === null) return;
+    const kind = buildModel(shared).kind;
+    if (kind !== model.kind) mountEditor(shared, kind);
+    else view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: shared } });
+  });
+}
+
+function boot(): void {
+  populateExamples();
+  document.documentElement.dataset.theme = localStorage.getItem(STORAGE_KEYS.ui) ?? 'dark';
+  els.themeSelect.value = theme;
+  configureMermaid(theme, document.documentElement.dataset.theme === 'dark');
+  model = buildModel(initialText());
+  mountEditor(model.lines.join('\n'), model.kind);
+  wire();
+  paint();
+  void run();
+}
+
+boot();

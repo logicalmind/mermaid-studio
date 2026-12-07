@@ -150,9 +150,9 @@ mode; verify it against graph/sequence/class/state/markdown samples.
 
 ## Steps
 
-- [ ] Commit 1: native `<dialog>` overlays + light-dismiss fallback + `replaceChildren`
-- [ ] Commit 2: `color-scheme` / meta / tri-state theme / browser-UI colors / `100dvh`
-- [ ] Commit 3: toast region + announcement fallback, splitter keyboard+ARIA, clipboard catch
+- [x] Commit 1: native `<dialog>` overlays + light-dismiss fallback + `replaceChildren`
+- [x] Commit 2: `color-scheme` / meta / tri-state theme / browser-UI colors / `100dvh`
+- [x] Commit 3: toast region + announcement fallback, splitter keyboard+ARIA, clipboard catch
 - [ ] Commit 4: `content-visibility`, zoom custom property, `escapeHtml` dedupe, `Object.groupBy`, `URLSearchParams`, `data-line`, ES2023 + `toSorted`
 - [ ] Commit 4b: hardened SVG scrubber in `src/lib/render.ts`, checked against graph/flowchart, sequence, class, state, journey and a markdown-mode doc
 - [ ] Update `AGENTS.md` with the browser-support policy and the "no runtime fetch ⇒ bundled-only polyfill" rule

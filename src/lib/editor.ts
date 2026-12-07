@@ -49,7 +49,7 @@ export function formatDocument(view: EditorView): boolean {
 }
 
 export function formatTransaction(state: EditorState, edits: LineEdit[]): TransactionSpec {
-  const sorted = edits.slice().sort((a, b) => a.line - b.line);
+  const sorted = edits.toSorted((a, b) => a.line - b.line);
   const anchor = state.selection.main.head;
   const anchorLine0 = state.doc.lineAt(anchor).number - 1;
   let anchorShift = 0;

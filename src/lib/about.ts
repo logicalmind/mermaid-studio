@@ -17,7 +17,16 @@ interface NotaryPackage {
   url: string;
 }
 
-const packages = (inventory.packages as NotaryPackage[]).slice().sort((a, b) => a.name.localeCompare(b.name));
+/** Object.groupBy is Baseline-newly-available 2024; declared locally so the
+ * project can stay on the ES2023 lib. Runtime support is universal in the
+ * support policy's browsers. */
+declare global {
+  interface ObjectConstructor {
+    groupBy<T>(items: Iterable<T>, keyFn: (item: T) => string | number | undefined | null): Record<string, T[]>;
+  }
+}
+
+const packages = (inventory.packages as NotaryPackage[]).toSorted((a, b) => a.name.localeCompare(b.name));
 
 /** Licenses that need a visible note: the permissive alternative is the one used. */
 const DUAL_LICENSED: Record<string, true> = {
@@ -25,22 +34,45 @@ const DUAL_LICENSED: Record<string, true> = {
   'EPL-2.0 OR GPL-3.0-or-later': true,
 };
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-}
+/** 140 rows built with the DOM API instead of escaped string concatenation. */
+function row(pkg: NotaryPackage): HTMLLIElement {
+  const item = document.createElement('li');
+  item.className = 'about-row';
+  item.dataset.hay = `${pkg.name} ${pkg.license}`.toLowerCase();
 
-function row(pkg: NotaryPackage): string {
-  const home = pkg.url ? ` href="${escapeHtml(pkg.url)}" rel="noopener"` : '';
-  const dual = DUAL_LICENSED[pkg.license]
-    ? '<span class="about-flag" title="Dual licensed; used under the permissive alternative">dual</span>'
-    : '';
-  const hay = `${pkg.name} ${pkg.license}`.toLowerCase();
-  return `<li class="about-row" data-hay="${escapeHtml(hay)}">
-    <a class="about-name"${home}>${escapeHtml(pkg.name)}</a>
-    <span class="about-version">${escapeHtml(pkg.version)}</span>
-    <span class="about-license">${escapeHtml(pkg.license)}</span>${dual}
-    ${pkg.copyright ? `<span class="about-copyright">${escapeHtml(pkg.copyright)}</span>` : ''}
-  </li>`;
+  const name = document.createElement('a');
+  name.className = 'about-name';
+  name.textContent = pkg.name;
+  if (pkg.url) {
+    name.href = pkg.url;
+    name.rel = 'noopener';
+  }
+  item.append(name);
+
+  for (const [className, text] of [
+    ['about-version', pkg.version],
+    ['about-license', pkg.license],
+  ] as const) {
+    const span = document.createElement('span');
+    span.className = className;
+    span.textContent = text;
+    item.append(span);
+  }
+
+  if (DUAL_LICENSED[pkg.license]) {
+    const flag = document.createElement('span');
+    flag.className = 'about-flag';
+    flag.title = 'Dual licensed; used under the permissive alternative';
+    flag.textContent = 'dual';
+    item.append(flag);
+  }
+  if (pkg.copyright) {
+    const copy = document.createElement('span');
+    copy.className = 'about-copyright';
+    copy.textContent = pkg.copyright;
+    item.append(copy);
+  }
+  return item;
 }
 
 export interface AboutElements {
@@ -61,14 +93,13 @@ function applyFilter(els: AboutElements): void {
 }
 
 export function initAbout(els: AboutElements): void {
-  const counts: Record<string, number> = {};
-  for (const pkg of packages) counts[pkg.license] = (counts[pkg.license] ?? 0) + 1;
+  const counts = Object.groupBy(packages, (pkg) => pkg.license);
   const summary = Object.entries(counts)
-    .sort((a, b) => b[1] - a[1])
-    .map(([license, n]) => `${n} × ${license}`)
+    .toSorted((a, b) => b[1].length - a[1].length)
+    .map(([license, group]) => `${group.length} × ${license}`)
     .join(', ');
   els.count.textContent = `${packages.length} packages bundled: ${summary}.`;
-  els.list.innerHTML = packages.map(row).join('');
+  els.list.replaceChildren(...packages.map(row));
 
   els.filter.addEventListener('input', () => applyFilter(els));
   els.button.addEventListener('click', () => openModal(els.dialog));

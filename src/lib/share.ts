@@ -24,19 +24,21 @@ export function encodeShare(text: string): string {
   return `#p=${toBase64Url(deflate(new TextEncoder().encode(text), { level: 9 }))}`;
 }
 
-export function decodeShare(hash: string): string | null {
-  const compressed = /[#&](?:p|code)=([A-Za-z0-9_\-]+)/.exec(hash);
-  if (compressed) {
+/** Accepts the bare query string from `location.hash` (without the leading '#'). */
+export function decodeShare(query: string): string | null {
+  const params = new URLSearchParams(query);
+  const compressed = params.get('p') ?? params.get('code');
+  if (compressed !== null) {
     try {
-      return inflate(fromBase64Url(compressed[1]), { to: 'string' });
+      return inflate(fromBase64Url(compressed), { to: 'string' });
     } catch {
       return null;
     }
   }
-  const plain = /[#&](?:d|text)=([^&]+)/.exec(hash);
-  if (plain) {
+  const plain = params.get('d') ?? params.get('text');
+  if (plain !== null) {
     try {
-      return decodeURIComponent(plain[1].replace(/\+/g, ' '));
+      return decodeURIComponent(plain);
     } catch {
       return null;
     }

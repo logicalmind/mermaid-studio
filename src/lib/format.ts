@@ -165,7 +165,7 @@ export function computeFormatEdits(text: string, kind: DocKind, keepLines: Set<n
 /** Apply edits bottom-up so earlier line indices stay valid. */
 export function applyEdits(lines: string[], edits: LineEdit[]): string[] {
   const out = lines.slice();
-  for (const edit of edits.slice().sort((a, b) => b.line - a.line)) {
+  for (const edit of edits.toSorted((a, b) => b.line - a.line)) {
     out.splice(edit.line, edit.deleteCount, ...edit.insert);
   }
   return out;

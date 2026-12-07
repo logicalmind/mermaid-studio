@@ -149,6 +149,12 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 .preview { flex: 1 1 auto; overflow: auto; padding: 18px; }
 .preview-zoom { transform-origin: top left; }
+/* Zoom without re-rendering: --zoom is set from the zoom buttons only.
+   transform is the fallback where the `scale` property is unsupported. */
+.preview-zoom { transform: scale(var(--zoom, 1)); }
+@supports (scale: 1) {
+  .preview-zoom { transform: none; scale: var(--zoom, 1); }
+}
 
 .md { max-width: 900px; margin: 0 auto; }
 .md h1, .md h2, .md h3 { line-height: 1.25; margin: 1.2em 0 0.5em; }
@@ -166,6 +172,12 @@ button:disabled { opacity: 0.45; cursor: default; }
 .diagram-card {
   margin: 14px 0; background: var(--panel);
   border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+  /* Long documents: skip rendering offscreen cards. The `auto` keyword lets
+     the browser remember the last-rendered size, so the scrollbar stays
+     stable and Tab reaches every card. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 380px;
+  contain: layout style paint;
 }
 .diagram-card[data-state='error'] { border-color: color-mix(in srgb, var(--error) 55%, var(--border)); }
 .diagram-head {

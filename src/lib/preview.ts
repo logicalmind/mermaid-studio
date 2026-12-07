@@ -43,10 +43,11 @@ function card(region: DiagramRegion, out: DiagramOutput | undefined): string {
       ? out.svg
       : `<div class="diagram-error">${out?.errorHtml ?? '<span class="where">Rendering…</span>'}</div>`;
   const label = out?.diagramType ? out.diagramType : 'mermaid';
-  return `<section class="diagram-card" data-region="${region.id}" data-state="${state}">
+  const line = region.lineOffset + 1;
+  return `<section class="diagram-card" data-region="${region.id}" data-line="${line}" data-state="${state}">
   <div class="diagram-head">
     <span class="kind">${escapeHtml(label)}</span>
-    <span class="at">line ${region.lineOffset + 1}</span>
+    <span class="at">line ${line}</span>
     <span class="spacer"></span>
     <button class="expand" type="button" data-expand="${region.id}">Expand</button>
   </div>

@@ -70,7 +70,7 @@ let saveTimer: number | undefined;
  * whatever the user typed since rather than the stale shared snapshot.
  */
 function initialText(): string {
-  const shared = decodeShare(location.hash);
+  const shared = decodeShare(location.hash.slice(1));
   if (shared === null) return localStorage.getItem(STORAGE_KEYS.doc) ?? DEFAULT_DOC;
   consumeShareHash();
   localStorage.setItem(STORAGE_KEYS.doc, shared);
@@ -182,7 +182,14 @@ function paint(): void {
     model.kind === 'markdown'
       ? renderDocument(model.lines, model.diagrams, outputs)
       : renderSingle(model.diagrams[0] ?? { id: 'doc', source: '', lineOffset: 0, charFrom: 0, charTo: 0, block: null }, outputs.get('doc'), emptyHint());
-  els.preview.innerHTML = `<div class="preview-zoom" style="transform: scale(${zoom})">${body}</div>`;
+  // Keep the zoom wrapper across re-renders so zooming never rebuilds the DOM.
+  const wrapper =
+    els.preview.firstElementChild?.classList.contains('preview-zoom') === true
+      ? (els.preview.firstElementChild as HTMLElement)
+      : document.createElement('div');
+  wrapper.classList.add('preview-zoom');
+  wrapper.innerHTML = body;
+  if (wrapper.parentElement !== els.preview) els.preview.replaceChildren(wrapper);
   els.preview.scrollTop = scroll;
 }
 
@@ -369,7 +376,8 @@ function cycleUiTheme(current: 'system' | 'light' | 'dark'): 'system' | 'light' 
 function setZoom(next: number): void {
   zoom = Math.min(3, Math.max(0.25, Math.round(next * 4) / 4));
   els.zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
-  paint();
+  // Pure CSS change: no re-render of the preview.
+  els.preview.style.setProperty('--zoom', String(zoom));
 }
 
 let toastTimer: number | undefined;
@@ -461,8 +469,8 @@ function wire(): void {
     }
     const head = (event.target as HTMLElement).closest('.diagram-head');
     if (head) {
-      const at = head.querySelector('.at')?.textContent ?? '';
-      const line = Number(/(\d+)/.exec(at)?.[1] ?? '0');
+      const card = head.closest('.diagram-card') as HTMLElement | null;
+      const line = Number(card?.dataset.line ?? '0');
       if (line) revealLine(view, line - 1);
     }
   });
@@ -518,7 +526,8 @@ function wire(): void {
   }
 
   window.addEventListener('hashchange', () => {
-    const shared = decodeShare(location.hash);
+    // location.hash keeps the leading '#', which URLSearchParams would carry into keys.
+    const shared = decodeShare(location.hash.slice(1));
     if (shared === null) return;
     const kind = buildModel(shared).kind;
     if (kind !== model.kind) mountEditor(shared, kind);

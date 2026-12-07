@@ -89,16 +89,40 @@ function detachedHost(label: string): HTMLElement {
   return host;
 }
 
-/** Strip scripts and event handlers from generated SVG before it hits innerHTML. */
+/**
+ * mermaid runs with securityLevel: 'loose', so its output can carry whatever
+ * the diagram source asked for. This is the last line of defence before the
+ * SVG string hits innerHTML: one pass over every element, fail closed on a
+ * parse error (never hand unparseable markup through unscrubbed).
+ */
+const URL_ATTRS = new Set(['href', 'src', 'formaction', 'xlink:href']);
+
+/** True for schemes that can execute script in this document's context. */
+function isDangerousUrl(value: string): boolean {
+  // Collapse whitespace and control characters so "java\tscript:" cannot slip through.
+  const cleaned = value.replace(/[\u0000-\u0020\u007f-\u00a0]/g, '').toLowerCase();
+  if (/^(javascript|vbscript|livescript|mocha):/.test(cleaned)) return true;
+  if (/^data:(text\/html|application\/x?html|image\/svg)/.test(cleaned)) return true;
+  return false;
+}
+
 function sanitize(svg: string): string {
   const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
   const root = doc.documentElement;
-  if (!root || root.nodeName.toLowerCase() === 'parsererror') return svg;
-  for (const node of Array.from(root.querySelectorAll('script'))) node.remove();
+  if (!root || root.localName === 'parsererror') return '';
   for (const node of Array.from(root.querySelectorAll('*'))) {
+    // localName keeps the check namespace-aware; script never survives.
+    if (node.localName === 'script') {
+      node.remove();
+      continue;
+    }
     for (const attr of Array.from(node.attributes)) {
       const name = attr.name.toLowerCase();
-      if (name.startsWith('on') || (name === 'href' && attr.value.trim().toLowerCase().startsWith('javascript:'))) {
+      if (name.startsWith('on')) {
+        node.removeAttribute(attr.name);
+        continue;
+      }
+      if (URL_ATTRS.has(name) && isDangerousUrl(attr.value)) {
         node.removeAttribute(attr.name);
       }
     }

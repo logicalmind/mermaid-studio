@@ -1,12 +1,24 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>Mermaid Studio</title>
     <meta name="description" content="Paste markdown or mermaid, get autoformatting, inline error underlines and a live preview." />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f8c142'/%3E%3Cpath d='M7 22l5-11 4 7 3-4 6 8z' fill='%231c1c1c'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/src/styles.css" />
+    <!-- FOUC guard only: apply the stored UI scheme before first paint. The real
+         theme logic lives in main.ts (tri-state: stored / system). -->
+    <script>
+      try {
+        const stored = localStorage.getItem('mermaid-studio.ui');
+        if (stored === 'light' || stored === 'dark') {
+          document.documentElement.dataset.theme = stored;
+          document.querySelector('meta[name="color-scheme"]').content = stored;
+        }
+      } catch {}
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
@@ -39,7 +51,7 @@
               <option value="base">base</option>
             </select>
           </label>
-          <button id="btn-ui-theme" type="button" title="Toggle light/dark interface">◐</button>
+          <button id="btn-ui-theme" type="button" title="Switch interface theme">◐</button>
           <span class="spacer"></span>
           <button id="btn-copy-md" type="button" title="Copy the whole document as markdown">Copy markdown</button>
           <button id="btn-share" type="button" title="Copy a link that encodes this document">Share link</button>

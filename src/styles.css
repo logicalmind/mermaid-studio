@@ -1,3 +1,20 @@
+/* Native UI (scrollbars, form controls, canvas background) follows the stored
+   scheme via <meta name="color-scheme">, mapped back onto the property here so
+   the cascade honors the override. Without :has()/JS the base declaration keeps
+   "light dark" = follow the system, so nothing breaks. */
+:root {
+  color-scheme: light dark;
+
+  &:has(> head > meta[name='color-scheme'][content='light']),
+  &[data-theme='light'] {
+    color-scheme: light;
+  }
+  &:has(> head > meta[name='color-scheme'][content='dark']),
+  &[data-theme='dark'] {
+    color-scheme: dark;
+  }
+}
+
 :root {
   --bg: #14161a;
   --bg-soft: #1a1d23;
@@ -38,7 +55,14 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-#app { display: flex; flex-direction: column; height: 100vh; }
+#app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+
+/* Browser-UI colors that the palette owns; no-op where scrollbar-color is
+   unsupported, where the native scrollbar already follows color-scheme. */
+:root {
+  accent-color: var(--accent);
+  scrollbar-color: var(--border) transparent;
+}
 
 .sr-only {
   position: absolute; width: 1px; height: 1px; overflow: hidden;

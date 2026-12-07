@@ -326,12 +326,35 @@ function applyTheme(next: MermaidTheme, rerender = true): void {
   if (rerender) void run();
 }
 
-function applyUiTheme(dark: boolean): void {
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  localStorage.setItem(STORAGE_KEYS.ui, dark ? 'dark' : 'light');
-  configureMermaid(theme, dark);
+const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+/** boot() applies the theme before the editor exists; the first run() covers it. */
+let booted = false;
+
+/** 'system' (no stored value), 'light' or 'dark'. */
+function storedUiTheme(): 'system' | 'light' | 'dark' {
+  const stored = localStorage.getItem(STORAGE_KEYS.ui);
+  return stored === 'light' || stored === 'dark' ? stored : 'system';
+}
+
+function applyUiTheme(next: 'system' | 'light' | 'dark'): void {
+  const resolved = next === 'system' && prefersDark.matches ? 'dark' : next === 'system' ? 'light' : next;
+  document.documentElement.dataset.theme = resolved;
+  (document.querySelector('meta[name="color-scheme"]') as HTMLMetaElement).content = next === 'system' ? 'light dark' : next;
+  // "System" removes the key instead of pinning a scheme against the OS.
+  if (next === 'system') localStorage.removeItem(STORAGE_KEYS.ui);
+  else localStorage.setItem(STORAGE_KEYS.ui, next);
+  const shown = resolved === 'dark' ? 'dark' : 'light';
+  els.uiTheme.title = `Interface theme: ${next}${next === 'system' ? ` (${shown})` : ''}. Click to switch to ${cycleUiTheme(next)}.`;
+  els.uiTheme.setAttribute('aria-label', els.uiTheme.title);
+  configureMermaid(theme, resolved === 'dark');
+  if (!booted) return;
   outputs.clear();
   void run();
+}
+
+/** System -> Light -> Dark -> System. */
+function cycleUiTheme(current: 'system' | 'light' | 'dark'): 'system' | 'light' | 'dark' {
+  return current === 'system' ? 'light' : current === 'light' ? 'dark' : 'system';
 }
 
 function setZoom(next: number): void {
@@ -376,7 +399,7 @@ function wire(): void {
   els.exampleSelect.addEventListener('change', () => insertExample(els.exampleSelect.value));
   els.format.addEventListener('click', format);
   els.themeSelect.addEventListener('change', () => applyTheme(els.themeSelect.value as MermaidTheme));
-  els.uiTheme.addEventListener('click', () => applyUiTheme(document.documentElement.dataset.theme !== 'dark'));
+  els.uiTheme.addEventListener('click', () => applyUiTheme(cycleUiTheme(storedUiTheme())));
   els.copyMd.addEventListener('click', () => void copyMarkdown());
   els.share.addEventListener('click', () => void copyShare());
   els.svg.addEventListener('click', exportSvg);
@@ -445,14 +468,24 @@ function wire(): void {
 
 function boot(): void {
   populateExamples();
-  document.documentElement.dataset.theme = localStorage.getItem(STORAGE_KEYS.ui) ?? 'dark';
+  applyUiTheme(storedUiTheme());
   els.themeSelect.value = theme;
   configureMermaid(theme, document.documentElement.dataset.theme === 'dark');
   model = buildModel(initialText());
   mountEditor(model.lines.join('\n'), model.kind);
+  booted = true;
   wire();
   paint();
   void run();
+
+  // The OS can flip at any time; keep following it while on "system".
+  prefersDark.addEventListener('change', () => {
+    if (storedUiTheme() === 'system') applyUiTheme('system');
+  });
+  // Another tab may have changed the stored preference.
+  window.addEventListener('storage', (event) => {
+    if (event.key === STORAGE_KEYS.ui) applyUiTheme(storedUiTheme());
+  });
 }
 
 boot();

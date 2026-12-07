@@ -1,4 +1,5 @@
 import inventory from '../generated/third-party-notices.json';
+import { closeModal, openModal, type DialogElement } from './dialog';
 
 /**
  * The About dialog is generated from the resolved install tree by
@@ -44,32 +45,16 @@ function row(pkg: NotaryPackage): string {
 
 export interface AboutElements {
   button: HTMLElement;
-  dialog: HTMLElement;
+  dialog: DialogElement;
   list: HTMLElement;
   count: HTMLElement;
   filter: HTMLInputElement;
   close: HTMLElement;
 }
 
-let lastFocus: HTMLElement | null = null;
-
-function openDialog(els: AboutElements): void {
-  lastFocus = document.activeElement as HTMLElement | null;
-  els.dialog.hidden = false;
-  els.close.focus();
-}
-
-function closeDialog(els: AboutElements): void {
-  els.dialog.hidden = true;
-  els.filter.value = '';
-  applyFilter(els);
-  lastFocus?.focus();
-  lastFocus = null;
-}
-
 function applyFilter(els: AboutElements): void {
   const needle = els.filter.value.trim().toLowerCase();
-  for (const item of Array.from(els.list.children)) {
+  for (const item of els.list.children) {
     const el = item as HTMLElement;
     el.hidden = needle !== '' && !(el.dataset.hay ?? '').includes(needle);
   }
@@ -86,16 +71,11 @@ export function initAbout(els: AboutElements): void {
   els.list.innerHTML = packages.map(row).join('');
 
   els.filter.addEventListener('input', () => applyFilter(els));
-  els.button.addEventListener('click', () => openDialog(els));
-  els.close.addEventListener('click', () => closeDialog(els));
-  els.dialog.addEventListener('click', (event) => {
-    if (!(event.target as HTMLElement).closest('.about-panel')) closeDialog(els);
+  els.button.addEventListener('click', () => openModal(els.dialog));
+  els.close.addEventListener('click', () => closeModal(els.dialog));
+  // Reset the filter once the dialog is closed, so reopening starts clean.
+  els.dialog.addEventListener('close', () => {
+    els.filter.value = '';
+    applyFilter(els);
   });
-}
-
-/** Escape closes the dialog; returns true when the keystroke was consumed. */
-export function closeAboutOnEscape(els: AboutElements): boolean {
-  if (els.dialog.hidden) return false;
-  closeDialog(els);
-  return true;
 }

@@ -3,10 +3,12 @@ import { EXAMPLES } from './examples.generated';
 import { buildModel, type DocKind, type DocumentModel } from './lib/input-model';
 import { computeFormatEdits } from './lib/format';
 import { configureMermaid, renderDiagram, type MermaidTheme } from './lib/render';
+import type { DialogElement } from './lib/dialog';
 import { errorHtml, renderDocument, renderSingle, type DiagramOutput } from './lib/preview';
 import { createState, DiagnosticPipeline, formatTransaction, revealLine, formatPending } from './lib/editor';
 import { decodeShare, encodeShare } from './lib/share';
-import { closeAboutOnEscape, initAbout } from './lib/about';
+import { enableLightDismiss, openModal, closeModal } from './lib/dialog';
+import { initAbout } from './lib/about';
 
 const STORAGE_KEYS = { doc: 'mermaid-studio.doc', theme: 'mermaid-studio.theme', ui: 'mermaid-studio.ui' };
 const DEFAULT_DOC = `# Mermaid Studio
@@ -40,13 +42,13 @@ const els = {
   zoomLabel: document.getElementById('zoom-label')!,
   gutter: document.getElementById('gutter')!,
   editorPane: document.querySelector<HTMLElement>('.pane-editor')!,
-  lightbox: document.getElementById('lightbox')!,
+  lightbox: document.getElementById('lightbox') as DialogElement,
   toast: document.getElementById('toast')!,
 };
 
 const aboutEls = {
   button: document.getElementById('btn-about')!,
-  dialog: document.getElementById('about')!,
+  dialog: document.getElementById('about') as DialogElement,
   list: document.getElementById('about-list')!,
   count: document.getElementById('about-count')!,
   filter: document.getElementById('about-filter') as HTMLInputElement,
@@ -370,6 +372,7 @@ function populateExamples(): void {
 }
 
 function wire(): void {
+  enableLightDismiss();
   els.exampleSelect.addEventListener('change', () => insertExample(els.exampleSelect.value));
   els.format.addEventListener('click', format);
   els.themeSelect.addEventListener('change', () => applyTheme(els.themeSelect.value as MermaidTheme));
@@ -387,12 +390,10 @@ function wire(): void {
     const expand = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-expand]');
     if (expand) {
       const svg = expand.closest('.diagram-card')?.querySelector('svg');
-      if (svg) {
-        const body = els.lightbox.querySelector('.lightbox-body')!;
-        body.innerHTML = svg.outerHTML;
-        els.lightbox.hidden = false;
-        els.lightbox.querySelector<HTMLButtonElement>('.lightbox-close')?.focus();
-      }
+      if (!svg) return;
+      els.lightbox.querySelector('.lightbox-body')!.replaceChildren(svg.cloneNode(true));
+      openModal(els.lightbox);
+      els.lightbox.querySelector<HTMLButtonElement>('.lightbox-close')?.focus();
       return;
     }
     const head = (event.target as HTMLElement).closest('.diagram-head');
@@ -402,18 +403,13 @@ function wire(): void {
       if (line) revealLine(view, line - 1);
     }
   });
-  const closeLightbox = (): void => {
-    els.lightbox.hidden = true;
-    els.lightbox.querySelector<HTMLElement>('.lightbox-body')!.innerHTML = '';
-  };
-  // Backdrop and the close button dismiss; the diagram itself does not.
-  els.lightbox.addEventListener('click', (event) => {
-    if ((event.target as HTMLElement).closest('.lightbox-body')) return;
-    closeLightbox();
+  // Escape, backdrop and the close button all dismiss via the platform; only the
+  // body is kept out of the light-dismiss path by `closedby="any"` geometry.
+  els.lightbox.addEventListener('close', () => {
+    els.lightbox.querySelector<HTMLElement>('.lightbox-body')!.replaceChildren();
   });
+  els.lightbox.querySelector('.lightbox-close')!.addEventListener('click', () => closeModal(els.lightbox));
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && closeAboutOnEscape(aboutEls)) return;
-    if (event.key === 'Escape' && !els.lightbox.hidden) closeLightbox();
     if (event.key === '/' && event.metaKey) {
       event.preventDefault();
       els.preview.querySelector<HTMLElement>('.diagram-card')?.scrollIntoView({ block: 'start' });

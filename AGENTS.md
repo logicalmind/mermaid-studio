@@ -35,6 +35,9 @@ passes, `npm run build` succeeds, and manual checks in the dev server.
   - `preview.ts` — render preview cards / single diagram, error HTML.
   - `share.ts` — deflate document into `#p=` share fragment (pako).
   - `keywords.ts` — registered diagram-type keyword list.
+  - `dialog.ts` — native `<dialog>` helpers: `openModal`/`closeModal`,
+    `anyModalOpen`, and a light-dismiss fallback for browsers without
+    `closedBy`.
   - `about.ts` — About dialog fed by generated notices.
 - Generated — never hand-edit:
   - `src/examples.generated.ts` — example gallery; entries mirror
@@ -51,7 +54,8 @@ passes, `npm run build` succeeds, and manual checks in the dev server.
 
 - TypeScript strict mode (`strict`, `noUnusedLocals/Parameters`,
   `noImplicitOverride`, `isolatedModules`); `noEmit` — Vite does the bundling.
-- ES modules only (`"type": "module"`), target ES2022.
+- ES modules only (`"type": "module"`), target ES2023 (`toSorted`,
+  `Object.groupBy` declared locally to stay on the ES2023 lib).
 - DOM access centralized via the `els` map in `main.ts` with `!` non-null
   assertions (shell guarantees IDs exist).
 - Files use a top doc-comment explaining the module's contract; keep that style.
@@ -59,6 +63,26 @@ passes, `npm run build` succeeds, and manual checks in the dev server.
   arrive in two shapes (Langium and jison) — normalize in `diagnostics.ts`.
 - Dependency additions require rerunning `npm run notices` (bundled licenses
   must ship in `dist/`).
+
+## Browser Support & Modernization Policy
+
+- **Graceful degradation, no polyfills.** Every newer API gets a feature check
+  or a CSS fallback; the app must keep working (slightly degraded) on older
+  browsers. No CDN polyfills — the bundle is fully static with **no runtime
+  fetches**, so a polyfill would have to be bundled, which this project avoids.
+  If a polyfill ever becomes necessary, bundle it locally and add it to
+  `npm run notices`.
+- **Sanitization:** mermaid runs with `securityLevel: 'loose'`; the hand-rolled
+  scrubber in `src/lib/render.ts` is the last line of defence and **fails
+  closed**. Do not replace it with DOMPurify or the Sanitizer API without an
+  explicit decision. Residual risk is documented in
+  `plans/modern-web-modernization.md` (P3).
+- **Dialogs** use native `<dialog>` (`src/lib/dialog.ts`); light dismiss works
+  via `closedby="any"` where supported, with a pointer-geometry fallback.
+- **Theming** is driven by `color-scheme` + a tri-state (system/light/dark)
+  control; see the inline FOUC guard in `index.html`.
+- Before adopting a new web API, check the `modern-web-guidance` skill guides
+  and Baseline status; prefer CSS/platform solutions over JS.
 
 ## Session Continuity (PROGRESS.md)
 

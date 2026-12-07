@@ -7,7 +7,7 @@ import type { DialogElement } from './lib/dialog';
 import { errorHtml, renderDocument, renderSingle, type DiagramOutput } from './lib/preview';
 import { createState, DiagnosticPipeline, formatTransaction, revealLine, formatPending } from './lib/editor';
 import { decodeShare, encodeShare } from './lib/share';
-import { enableLightDismiss, openModal, closeModal } from './lib/dialog';
+import { anyModalOpen, enableLightDismiss, openModal, closeModal } from './lib/dialog';
 import { initAbout } from './lib/about';
 
 const STORAGE_KEYS = { doc: 'mermaid-studio.doc', theme: 'mermaid-studio.theme', ui: 'mermaid-studio.ui' };
@@ -43,6 +43,7 @@ const els = {
   gutter: document.getElementById('gutter')!,
   editorPane: document.querySelector<HTMLElement>('.pane-editor')!,
   lightbox: document.getElementById('lightbox') as DialogElement,
+  a11yStatus: document.getElementById('a11y-status') as HTMLElement & { ariaNotify?: (text: string) => void },
   toast: document.getElementById('toast')!,
 };
 
@@ -251,15 +252,23 @@ function insertExample(id: string): void {
 
 async function copyMarkdown(): Promise<void> {
   const text = view.state.doc.toString();
-  await navigator.clipboard.writeText(text);
-  toast('Markdown copied');
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Markdown copied');
+  } catch {
+    toast('Copy failed — select the text and press Ctrl/Cmd+C', true);
+  }
 }
 
 async function copyShare(): Promise<void> {
   const url = `${location.origin}${location.pathname}${encodeShare(view.state.doc.toString())}`;
   history.replaceState(null, '', encodeShare(view.state.doc.toString()));
-  await navigator.clipboard.writeText(url);
-  toast('Share link copied');
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('Share link copied');
+  } catch {
+    toast('Copy failed — the link is in the address bar', true);
+  }
 }
 
 function downloadBlob(blob: Blob, name: string): void {
@@ -365,11 +374,28 @@ function setZoom(next: number): void {
 
 let toastTimer: number | undefined;
 function toast(message: string, isError = false): void {
+  // Never surface toasts behind a modal dialog: the background is inert and
+  // the announcement would be missed.
+  if (anyModalOpen()) return;
   els.toast.textContent = message;
   els.toast.classList.toggle('error', isError);
   els.toast.hidden = false;
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => (els.toast.hidden = true), 2200);
+  announce(message);
+}
+
+/**
+ * Screen-reader announcement for toasts. ariaNotify() when available; the
+ * always-present role="status" region otherwise. Repeated identical messages
+ * get a no-break space so VoiceOver re-reads them.
+ */
+let lastAnnouncement = '';
+function announce(message: string): void {
+  const text = lastAnnouncement === message ? `${message}\u00A0` : message;
+  lastAnnouncement = message;
+  els.a11yStatus.ariaNotify?.(text);
+  els.a11yStatus.textContent = text;
 }
 
 function persist(): void {
@@ -380,6 +406,20 @@ function persist(): void {
 }
 
 /* ---------------- wiring ---------------- */
+
+const MIN_SPLIT = 20;
+const MAX_SPLIT = 80;
+
+function editorPercent(): number {
+  const value = Number.parseFloat(els.editorPane.style.flexBasis);
+  return Number.isFinite(value) ? value : 50;
+}
+
+function setSplitPercent(percent: number): void {
+  const clamped = Math.round(Math.min(MAX_SPLIT, Math.max(MIN_SPLIT, percent)));
+  els.editorPane.style.flexBasis = `${clamped}%`;
+  els.gutter.setAttribute('aria-valuenow', String(clamped));
+}
 
 function populateExamples(): void {
   const placeholder = document.createElement('option');
@@ -447,15 +487,35 @@ function wire(): void {
   });
   els.gutter.addEventListener('pointermove', (event) => {
     if (!dragging) return;
-    const workbench = document.querySelector('.workbench')!.getBoundingClientRect();
-    const percent = ((event.clientX - workbench.left) / workbench.width) * 100;
-    els.editorPane.style.flexBasis = `${Math.min(80, Math.max(20, percent))}%`;
+    setSplitFromClientX(event.clientX);
   });
-  els.gutter.addEventListener('pointerup', (event) => {
+  els.gutter.addEventListener('pointerup', endDrag);
+  // Dragging off-window or into a system gesture must not leave the split stuck.
+  els.gutter.addEventListener('pointercancel', endDrag);
+  els.gutter.addEventListener('lostpointercapture', endDrag);
+  els.gutter.addEventListener('keydown', (event) => {
+    const current = editorPercent();
+    let next: number | null = null;
+    if (event.key === 'ArrowLeft') next = current - 2;
+    else if (event.key === 'ArrowRight') next = current + 2;
+    else if (event.key === 'Home') next = MIN_SPLIT;
+    else if (event.key === 'End') next = MAX_SPLIT;
+    if (next === null) return;
+    event.preventDefault();
+    setSplitPercent(next);
+  });
+  setSplitPercent(editorPercent()); // seed aria-valuenow/min/max
+
+  function endDrag(): void {
+    if (!dragging) return;
     dragging = false;
-    els.gutter.releasePointerCapture(event.pointerId);
     els.gutter.classList.remove('dragging');
-  });
+  }
+
+  function setSplitFromClientX(clientX: number): void {
+    const workbench = document.querySelector('.workbench')!.getBoundingClientRect();
+    setSplitPercent(((clientX - workbench.left) / workbench.width) * 100);
+  }
 
   window.addEventListener('hashchange', () => {
     const shared = decodeShare(location.hash);

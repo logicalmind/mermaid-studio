@@ -121,8 +121,11 @@ button:disabled { opacity: 0.45; cursor: default; }
 .status.error { color: var(--error); }
 .status.ok { color: var(--ok); }
 
-.gutter { flex: 0 0 6px; cursor: col-resize; background: var(--border); }
+.gutter { flex: 0 0 6px; cursor: col-resize; background: var(--border); touch-action: none; }
 .gutter:hover, .gutter.dragging { background: var(--accent); }
+.gutter:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* Suppress text selection while dragging the split, but keep app chrome selectable elsewhere. */
+.workbench:has(.gutter.dragging) { user-select: none; }
 
 #editor { flex: 1 1 auto; min-height: 0; overflow: hidden; }
 #editor .cm-editor { height: 100%; }

@@ -70,7 +70,18 @@
           <div id="editor"></div>
         </section>
 
-        <div id="gutter" class="gutter" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize panes"></div>
+        <div
+          id="gutter"
+          class="gutter"
+          role="separator"
+          aria-orientation="vertical"
+          tabindex="0"
+          aria-label="Resize panes"
+          aria-valuemin="20"
+          aria-valuemax="80"
+          aria-valuenow="50"
+          aria-valuetext="Editor width"
+        ></div>
 
         <section class="pane pane-preview" aria-label="Preview">
           <div class="pane-head">
@@ -119,5 +130,6 @@
       <div class="lightbox-body"></div>
     </dialog>
     <div id="toast" class="toast" hidden></div>
+    <div id="a11y-status" class="sr-only" role="status"></div>
   </body>
 </html>
